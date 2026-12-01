@@ -23,6 +23,40 @@ describe Rack::PrxAuth::AuthValidator do
         refute auth_validator.token_issuer_matches?
       end
     end
+
+    it "is true if the token is from the issuer" do
+      auth_validator.stub(:claims, claims.merge("iss" => "id.local.test")) do
+        assert auth_validator.token_issuer_matches?
+      end
+    end
+
+    it "matches an issuer with or without a scheme" do
+      auth_validator.stub(:claims, claims.merge("iss" => "https://id.local.test")) do
+        assert auth_validator.token_issuer_matches?
+      end
+
+      auth_validator.stub(:issuer, "https://id.prx.org") do
+        auth_validator.stub(:claims, claims) do
+          assert auth_validator.token_issuer_matches?
+        end
+      end
+    end
+
+    it "is false for another host with a scheme" do
+      auth_validator.stub(:claims, claims.merge("iss" => "https://id.local.test.elsewhere.org")) do
+        refute auth_validator.token_issuer_matches?
+      end
+
+      auth_validator.stub(:claims, claims.merge("iss" => "https://elsewhere.org/id.local.test")) do
+        refute auth_validator.token_issuer_matches?
+      end
+    end
+
+    it "is false if the token has no issuer" do
+      auth_validator.stub(:claims, claims.except("iss")) do
+        refute auth_validator.token_issuer_matches?
+      end
+    end
   end
 
   describe "#valid?" do
