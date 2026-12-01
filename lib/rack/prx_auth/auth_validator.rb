@@ -49,8 +49,15 @@ module Rack
         end
       end
 
+      # an issuer may be a bare host, or have a scheme: id.prx.org or https://id.prx.org
       def token_issuer_matches?
-        claims["iss"] == @issuer
+        issuer_host(claims["iss"]) == issuer_host(issuer)
+      end
+
+      private
+
+      def issuer_host(iss)
+        iss&.sub(%r{\Ahttps?://}, "")
       end
     end
   end
