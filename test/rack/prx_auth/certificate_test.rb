@@ -20,7 +20,7 @@ describe Rack::PrxAuth::Certificate do
   describe "#valid?" do
     it "validates the token with the public key" do
       token, key = nil, nil
-      certificate.stub(:public_key, :public_key) do
+      certificate.stub(:public_keys, [:public_key]) do
         JSON::JWT.stub(:decode, proc { |t, k| token, key = t, k }) do
           certificate.valid?(:token)
         end
@@ -30,39 +30,43 @@ describe Rack::PrxAuth::Certificate do
       assert key == :public_key
     end
 
-    it "returns false if verification fails" do
+    it "returns false if all verification fails" do
       JSON::JWT.stub(:decode, proc do |t, k|
         raise JSON::JWT::VerificationFailed
       end) do
-        certificate.stub(:public_key, :foo) do
+        certificate.stub(:public_keys, [:foo, :bar]) do
           assert !certificate.valid?(:token)
         end
       end
     end
 
-    it "returns true if verification passes" do
-      JSON::JWT.stub(:decode, {}) do
-        certificate.stub(:public_key, :foo) do
+    it "returns true if any verification passes" do
+      JSON::JWT.stub(:decode, proc do |t, k|
+        raise JSON::JWT::VerificationFailed if k == :foo
+      end) do
+        certificate.stub(:public_keys, [:foo, :bar]) do
           assert certificate.valid?(:token)
         end
       end
     end
   end
 
-  describe "#certificate" do
+  describe "#certificates" do
     it "calls fetch if unprimed" do
       def certificate.fetch
         :sigil
       end
 
-      assert certificate.send(:certificate) == :sigil
+      assert certificate.send(:certificates) == :sigil
     end
   end
 
-  describe "#public_key" do
-    it "pulls from the certificate" do
-      certificate.stub(:certificate, Struct.new(:public_key).new(:key)) do
-        assert certificate.send(:public_key) == :key
+  describe "#public_keys" do
+    it "pulls from the certificates" do
+      cert1 = Struct.new(:public_key).new(:key1)
+      cert2 = Struct.new(:public_key).new(:key2)
+      certificate.stub(:certificates, [cert1, cert2]) do
+        assert certificate.send(:public_keys) == [:key1, :key2]
       end
     end
   end
@@ -74,7 +78,16 @@ describe Rack::PrxAuth::Certificate do
       stub_request(:get, cert_uri).to_return(body: fake_json)
 
       OpenSSL::X509::Certificate.stub(:new, ->(x) { x }) do
-        assert_equal "the-cert-content", certificate.send(:fetch)
+        assert_equal ["the-cert-content"], certificate.send(:fetch)
+      end
+    end
+
+    it "pulls multiple certs" do
+      json = {certificates: {one: "cert-1", two: "cert-2"}}.to_json
+      stub_request(:get, cert_uri).to_return(body: json)
+
+      OpenSSL::X509::Certificate.stub(:new, ->(x) { x }) do
+        assert_equal ["cert-1", "cert-2"], certificate.send(:fetch)
       end
     end
 
@@ -82,7 +95,7 @@ describe Rack::PrxAuth::Certificate do
       stub_request(:get, cert_uri).to_return(body: fake_json)
 
       OpenSSL::X509::Certificate.stub(:new, ->(_) { Struct.new(:not_after).new(Time.now + 10000) }) do
-        certificate.send :certificate
+        certificate.send :certificates
         assert !certificate.send(:needs_refresh?)
       end
     end
@@ -116,17 +129,18 @@ describe Rack::PrxAuth::Certificate do
   end
 
   describe "#expired?" do
-    let(:stub_cert) { Struct.new(:not_after).new(Time.now + 10000) }
+    let(:cert1) { Struct.new(:not_after).new(Time.now - 500) }
+    let(:cert2) { Struct.new(:not_after).new(Time.now + 10000) }
     before(:each) do
-      certificate.instance_variable_set :@certificate, stub_cert
+      certificate.instance_variable_set :@certificates, [cert1, cert2]
     end
 
-    it "is false when the certificate is not expired" do
+    it "is false when any certificate is not expired" do
       assert !certificate.send(:expired?)
     end
 
-    it "is true when the certificate is expired" do
-      stub_cert.not_after = Time.now - 500
+    it "is true when every certificate is expired" do
+      cert2.not_after = Time.now - 500
       assert certificate.send(:expired?)
     end
   end

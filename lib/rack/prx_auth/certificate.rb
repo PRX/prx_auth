@@ -11,35 +11,36 @@ module Rack
 
       def initialize(cert_uri = nil)
         @cert_location = cert_uri.nil? ? DEFAULT_CERT_LOC : URI(cert_uri)
-        @certificate = nil
+        @certificates = []
       end
 
       def valid?(token)
-        JSON::JWT.decode(token, public_key)
-      rescue JSON::JWT::VerificationFailed
-        false
-      else
-        true
+        public_keys.any? do |k|
+          JSON::JWT.decode(token, k)
+          true
+        rescue JSON::JWT::VerificationFailed
+          false
+        end
       end
 
       private
 
-      def public_key
-        certificate.public_key
+      def public_keys
+        certificates.map(&:public_key)
       end
 
-      def certificate
-        if @certificate.nil? || needs_refresh?
-          @certificate = fetch
+      def certificates
+        if @certificates.empty? || needs_refresh?
+          @certificates = fetch
         end
-        @certificate
+        @certificates
       end
 
       def fetch
         certs = JSON.parse(fetch_http)
-        cert_string = certs["certificates"].values[0]
+        cert_strings = certs["certificates"].values
         @refresh_at = Time.now.to_i + EXPIRES_IN
-        OpenSSL::X509::Certificate.new(cert_string)
+        cert_strings.map { |s| OpenSSL::X509::Certificate.new(s) }
       end
 
       def fetch_http(retries = 2, sleep_seconds = 0.5)
@@ -64,7 +65,7 @@ module Rack
       end
 
       def expired?
-        @certificate.not_after < Time.now
+        @certificates.all? { |c| c.not_after < Time.now }
       end
     end
   end

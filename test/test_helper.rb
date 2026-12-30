@@ -7,6 +7,7 @@ require "rack/prx_auth"
 require "pry"
 
 require "minitest/autorun"
+require "minitest/mock"
 require "minitest/spec"
 require "minitest/pride"
 require "webmock/minitest"
